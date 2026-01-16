@@ -1,0 +1,40 @@
+Custom Domains and Theme Customization for Hausba Platform
+Hausba needed to support custom domains and white-label theming for multiple customers without creating separate deployments for each one. The challenge was building a flexible, multi-tenant system that could handle diverse customization requirements while maintaining performance and keeping infrastructure costs low.
+Approach to the Problem
+I decided to use OpenResty, as it offered a budget-friendly solution that could handle the traffic and requests effectively. The first step was to identify placeholders within the app where the customer's custom domain and theme data would be injected. This laid the groundwork for a flexible system that could accommodate dynamic customizations without breaking the core app.
+The solution also needed to be user-friendly, so I implemented a mechanism that allowed customers to submit their own domain names and indicate the customizations they wanted (such as logos, text, and theme settings). When a customer visits the added domain, the frontend would initially display a loading screen while the system fetched the necessary metadata from the backend. Once the data was loaded, the placeholders would be populated with the customer’s personalized content, and the app would be displayed with their customized theme.
+Performance Considerations
+Since the platform was expected to handle potentially high traffic, I focused on optimizing performance. To achieve this, I introduced a caching layer at the backend. By caching metadata, I was able to reduce the need for repeated database queries and minimize response times, improving overall performance. Additionally, I separated the main application database from the one storing custom domain information. For the custom domain database, I used MySQL, as it was lighter and faster than PostgreSQL at the time, further enhancing speed and efficiency.
+Challenges with High-Priority Customers
+The real challenge came when a high-priority customer requested even more specialized features. Implementing these features without impacting the experience of other customers was a difficult problem. I needed to isolate the logic for this customer while ensuring the platform remained stable for everyone else.
+To solve this, I treated these high-priority customers as partners and implemented a strategy to handle their specific needs. I adopted the strategy pattern, which allowed me to define separate behaviors for partner customers. For those who needed more custom features, I implemented plugins as a fallback solution, ensuring that the core platform remained unaffected for non-partner customers.
+This approach allowed me to introduce new features for partners without disrupting the functionality for other users, and it also made it easier to add and update those features on a per-customer basis.
+Outcome and Reflection
+The solution proved to be highly successful. It allowed users to customize their experience by adding their own domains and themes, while also enabling high-priority customers to receive additional features without affecting the rest of the user base. The performance improvements, such as the use of caching and separate databases, resulted in faster load times and a more reliable platform.
+Overall, this was a rewarding experience that taught me valuable lessons about scalability, customization, and performance optimization. It also gave me the opportunity to work with flexible design patterns and gain hands-on experience with handling customer-specific requirements in a multi-tenant environment
+
+How do you leverage AI in your day to day work? 
+I leverage AI primarily as a strategic productivity tool in my day-to-day work. I use it as a code assistant to quickly generate implementation-ready snippets for tasks I’ve already broken down into clear, micro-level steps. This allows me to maintain full architectural control while accelerating execution.
+AI also helps me automate repetitive or time-consuming activities, for example, propagating keys from an English translation file across multiple localization files. Tasks that would typically require manual, error-prone work become significantly faster and more consistent.
+Beyond coding, I use AI as a validation layer. After designing workflows or breaking down complex features, I often prompt AI to review my reasoning, highlight edge cases, and compare my approach with the latest best practices and documentation. This gives me an added level of confidence and ensures I’m building solutions that are modern, maintainable, and aligned with industry standards.
+Overall, AI functions as an extension of my workflow, supporting validation, fine-tuning, automation, and quality assurance. It enables me to achieve more in less time while maintaining high-quality engineering output.
+Are your database calls actually async? Mine weren't — and it was costing me performance.
+Most database operations are I/O-bound. If your driver supports async but you're running synchronously, you're leaving speed on the table.
+I discovered this gap in a recent project. Despite years of Python experience, I chose FastAPI specifically for its async-first architecture — wanting that lightweight, responsive feel I love from Node.js/NestJS.
+But here's the catch: Knowing async matters and actually implementing it are two different things.
+My SQLAlchemy background was predominantly synchronous, and the SQLModel docs at the time didn't fully cover async patterns. I knew something was off, but the solution wasn't obvious.
+The breakthrough came from a great write-up by Daniel Roy Greenfeld. It filled the exact gap I was missing.
+📌 Resource: Using SQLModel Asynchronously With FastAPI
+Key takeaway: Don't assume your stack is fully async just because you're using async-capable tools. Verify it at every layer — especially the database.
+What gaps have you hit when moving from sync to async Python? I'd love to hear your experiences.
+At VQualis, I noticed our social media scheduling system used a cron job that ran every five minutes to scan the database for posts due for publication. This approach had several drawbacks: it created unnecessary database load, introduced scheduling inaccuracies (posts could be delayed by up to five minutes), and resulted in complex, error-prone code as edge cases accumulated.
+My Approach
+Rather than immediately proposing a solution, I first documented the specific performance bottlenecks and maintenance challenges. I then researched alternatives and determined that an asynchronous queue-based system would be more efficient and scalable.
+I brought this to the team with a clear comparison: the current polling-based approach versus an event-driven queue system. I outlined the benefits—precise scheduling, reduced database queries, better scalability, and cleaner code architecture—while acknowledging the migration effort required.
+Implementation
+Once approved, I created a detailed migration plan that prioritized zero downtime. I broke the work into phases: schema updates, queue infrastructure setup, gradual logic refactoring, and parallel testing. By applying SOLID principles and modular design, I ensured the new system could coexist with the existing one during the transition. We thoroughly tested edge cases and monitored both systems in production before the final cutover.
+Outcome
+The result was a more accurate, efficient scheduling system that eliminated the five-minute delay window and reduced database load significantly. The refactored codebase was cleaner, easier to maintain, and positioned for horizontal scaling as our user base grew.
+Key Takeaways
+This experience reinforced three principles I carry forward: speak up when you identify better approaches, prioritize communication and collaboration to build team consensus, and design solutions with scalability and maintainability in mind from the start.
+

@@ -1,11 +1,11 @@
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from langchain.chat_models import init_chat_model
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from agent_tools import get_browser_tools, read_file, search_tool
-from models import JobSearchAgentResponse, State
+from models import JobEligibilityAgentResponse, JobSearchAgentResponse, State
 
 
 class FindJob:
@@ -21,7 +21,7 @@ class FindJob:
             "location": "worldwide",
             "remote_only": True,
             "work-type": "Remote",
-            "date-posted": datetime.now().strftime("%Y-%m-%d"),
+            "date-posted": f"{(datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')} - {(datetime.now()).strftime('%Y-%m-%d')}",
             "full-time": True,
             "part-time": True,
             "contract": True,
@@ -32,38 +32,89 @@ class FindJob:
         self.browser_tools, self.browser, self.toolkit = await get_browser_tools()
         self.tools += self.browser_tools
         self.model = init_chat_model("gpt-4o-mini")
-        self.model_with_tools = self.model.bind_tools(
+        self.job_search_model_with_tools = self.model.bind_tools(
             self.tools, strict=True, response_format=JobSearchAgentResponse
         )
 
-    def create_node(self, state: State) -> State:
+        self.job_eligibility_model_with_tools = self.model.bind_tools(
+            [read_file], strict=True, response_format=JobEligibilityAgentResponse
+        )
+
+    def job_eligibility_node(self, state: State) -> State:
+        path_to_experience = "resource/experience.txt"
+        path_to_resume = "resource/RESUME.md"
+        system_prompt = f"""
+            You are to check if the user's experience and background capabilities are suitable for the job title they are looking for.
+            use the tools provided to load candidate data:
+                - read_file({path_to_resume})
+                - read_file({path_to_experience})
+
+            Based on the candidate data and resume if they are not suitable, return is_eligible = false else return is_eligible = true.
+            example:
+                Input:
+                    experience: John has experience as a welder and have done various underwater welding projects, resume: John is a welder and has done various underwater welding projects
+                    job_title: Medical doctor
+                output: 
+                    is_eligible: false
+                reason: The user's experience and background capabilities are not suitable for the job title they are looking for. A welder is not a medical doctor.
+            
+            
+            if the job title does not include any clue of a job then return is_eligible = false.
+        """
+
+        user_prompt = """
+        I am currently looking for as a {state["job_title"]}. with my skills and experience, please check if I am eligible for this kind of job
+        """
+
+        found_system_message = None
+
+        for message in state["messages"]:
+            if isinstance(message, SystemMessage):
+                message.content = system_prompt
+                found_system_message = message
+                break
+
+        messages = state["messages"]
+        if not found_system_message:
+            messages += [SystemMessage(content=system_prompt)]
+
+        result = self.job_eligibility_model_with_tools.invoke(
+            messages + [HumanMessage(content=user_prompt)]
+        )
+
+        job_eligibility = None
+
+        if result.content:
+            job_eligibility = json.loads(result.content)
+
+        return {
+            "messages": [result],
+            "job_eligibility": job_eligibility,
+        }
+
+    def job_search_node(self, state: State) -> State:
         path_to_experience = "resource/experience.txt"
         path_to_resume = "resource/RESUME.md"
         system_prompt = f"""
             You are a deterministic personal job-search agent.
+            You have many tools to help you, including tools to browse the internet, navigating and retrieving web pages.
 
-            Load candidate data using:
-            - read_file({path_to_resume})
-            - read_file({path_to_experience})
 
-            The user provides a desired job title or description.
+            first of all you need to understand the user's experience and background and capabilities,
+            use the following tools to load candidate data:
+                - read_file({path_to_resume})
+                - read_file({path_to_experience})
 
-            Steps:
-            1. Compare the desired job’s required skills, seniority, and domain to the candidate profile.
-            2. If the overlap is sufficient, set is_eligible = true and search for using the search tool.
-            3. If the overlap is insufficient, set is_eligible = false and do not search for jobs.
+            Use the search tool to search of links to open job boards and job sites.  There is no need to search for the job title at this point just the link to the job board or job site.
 
-            Rules:
-            - Never search for jobs when is_eligible = false.
-            - A job is ineligible if it is clearly outside the candidate’s domain or seniority level.
+            after you have obtained the links, you must open the links using the browser tools and retrieve only jobs that match closely to the job title and description given by the user.
+            Use the following parameters when searching for jobs: {json.dumps(self.parameters, indent=4)}
 
-            Consider the following parameters when searching for jobs [they are the users choice]:
-            {json.dumps(self.parameters, indent=4)}
-
+            Remember you have many tools to help you, including tools to browse the internet, navigating and retrieving web pages.
         """
         # parameters should be added to the user prompt
 
-        result = self.model_with_tools.invoke(
+        result = self.job_search_model_with_tools.invoke(
             [{"role": "system", "content": system_prompt}, *state["messages"]]
         )
 
@@ -71,7 +122,6 @@ class FindJob:
             job_result = json.loads(result.content)
         else:
             job_result = {
-                "is_eligible": False,
                 "jobs": [],
             }
 
@@ -85,14 +135,23 @@ class FindJob:
             hasattr(state["messages"][-1], "tool_calls")
             and state["messages"][-1].tool_calls
         ):
+
             return "tools"
 
-        if (
-            state["job_result"]
-            and state["job_result"]["is_eligible"]
-            and len(state["job_result"]["jobs"]) > 0
-        ):
+        if state["job_result"] and len(state["job_result"]["jobs"]) > 0:
 
             return "match_job"
+
+        return "END"
+
+    def process_job_eligibility_condition(self, state: State):
+        if (
+            hasattr(state["messages"][-1], "tool_calls")
+            and state["messages"][-1].tool_calls
+        ):
+            return "tools_1"
+
+        if state["job_eligibility"] and state["job_eligibility"]["is_eligible"]:
+            return "find_job"
 
         return "END"

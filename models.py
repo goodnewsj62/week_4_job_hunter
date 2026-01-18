@@ -22,16 +22,22 @@ class Job(BaseModel):
     )
 
 
-class JobSearchAgentResponse(BaseModel):
-    """Returns the list of jobs found in search result if the user industry and job title matches the job description
+class JobEligibilityAgentResponse(BaseModel):
+    """Returns the eligibility of the user for the job title they are looking for
     is_eligible: Whether the job title and industry matches the user's industry background
     """
 
+    is_eligible: bool = Field(
+        description="Whether the job title and industry matches the user's industry background"
+    )
+    reason: str = Field(description="The reason for the eligibility")
+
+
+class JobSearchAgentResponse(BaseModel):
+    """Returns the list of jobs found in search results"""
+
     jobs: list[Job] = Field(
         description="The list of jobs that are eligible for the user"
-    )
-    is_eligible: bool = Field(
-        description="Whether the job search query matches user's industry background"
     )
 
 
@@ -48,9 +54,7 @@ class JobMatchResult(BaseModel):
 
 
 class JobMatchAgentResponse(BaseModel):
-    """Returns the list of jobs that are eligible for the user
-    is_eligible: Whether the job title and industry matches the user's industry background
-    """
+    """Returns the list of jobs that are eligible for the user"""
 
     jobs: list[JobMatchResult] = Field(
         description="The list of jobs that are eligible for the user"
@@ -60,3 +64,5 @@ class JobMatchAgentResponse(BaseModel):
 class State(TypedDict):
     messages: Annotated[list[str], add_messages]
     job_result: Optional[JobSearchAgentResponse]
+    job_title: str
+    job_eligibility: Optional[JobEligibilityAgentResponse]

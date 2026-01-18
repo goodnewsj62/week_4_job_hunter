@@ -17,62 +17,55 @@ class JobMatcher:
 
     def setup(self):
         self.tools = [read_file, write_file]
-        self.model = init_chat_model("gpt-4o-mini")
+        self.model = init_chat_model("gpt-4o")
         self.model_with_tools = self.model.bind_tools(
             self.tools, strict=True, response_format=JobMatchAgentResponse
         )
 
     def create_node(self, state: State):
-
-        print(
-            "\n++++++++++++ jobs", {json.dumps(state["job_result"]["jobs"], indent=4)}
-        )
-
         system_prompt = f"""
-            You are an expert job–candidate matching system.
+            You are an expert at matching jobs to candidates. 
+            Your task is to evaluate how well a candidate will fit a job role based on their skills, seniority level,  track record  and experience.
+            
+            Given the job list {json.dumps(state["job_result"]["jobs"], indent=4)}, statistically evaluate how well the candidate will fit each job role based on their skills, seniority level,  track record  and experience. 
+            score each job from 0 to 10 based on the fit.
+            
+            use the tools provided to load candidate data:
+                - read_file({self.path_to_resume})
+                - read_file({self.path_to_experience})
 
-            Your task is to evaluate how well a candidate fits each job role based on their resume and experience.
+            using the write_file tool provided, write the job list to a file called JOBS.md with all the required information.
+            you must provide the list of jobs and all other information needed in the file JOBS.md
 
-            Inputs:
-            - Use the `read_file` tool to load:
-            • Candidate experience from: {self.path_to_experience}
-            • Candidate resume from: {self.path_to_resume}
-            - Evaluate the job list: {json.dumps(state["job_result"]["jobs"], indent=4)}
+            
 
-            For each job:
-            1. Compare the job requirements against the candidate’s skills, experience, and background.
-            2. Assign a fit score from 0–10, where:
-            - 0 = very poor fit, unlikely to be selected
-            - 10 = excellent fit, highly likely to be selected
-            3. Briefly justify each score in one short sentence.
-
-            Output:
-            - Remove jobs with a score below 7.
-            - Sort the remaining jobs by score in descending order.
-            - Return the final list with job title, score, and justification only.
-
+            NOTE: If the output of the job list is empty,  return an empty list: {json.dumps(state["job_result"]["jobs"], indent=4)}
+            do not call the tool write_file more than once.
+            
         """
+
+        human_message = HumanMessage(
+            content="""I would like a list of jobs where i'd be the top candidate for the job.  Rank the jobs from 0 to 10 based on the fit and only filter out jobs with a score of 7 or higher"""
+        )
+        system_message = SystemMessage(content=system_prompt)
+
         found_system_message = None
+        messages = state["messages"]
+
         for message in state["messages"]:
             if isinstance(message, SystemMessage):
                 message.content = system_prompt
+                messages += [human_message]
                 found_system_message = message
                 break
 
-        messages = state["messages"]
-        human_message = HumanMessage(
-            content="""Select the jobs where i would likely be called back for the next step of interview,  
-                    prepare a file JOBS.md with all the information i need to know and apply for the job """
-        )
         if not found_system_message:
-            messages += [SystemMessage(content=system_prompt), human_message]
-        elif found_system_message and found_system_message.content != system_prompt:
-            messages += [human_message]
+            messages += [system_message, human_message]
 
         result = self.model_with_tools.invoke(messages)
 
-        if type(result) == "str":
-            job_result = json.loads(result)
+        if hasattr(result, "content") and result.content:
+            job_result = json.loads(result.content)
         else:
             job_result = {
                 "jobs": [],
